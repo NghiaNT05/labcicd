@@ -1,5 +1,5 @@
 variable "name" {
-  description = "Tên (tag Name) của instance"
+  description = "Name tag for the instance"
   type        = string
 }
 
@@ -9,33 +9,39 @@ variable "ami_id" {
 }
 
 variable "instance_type" {
-  description = "Loại instance EC2"
+  description = "EC2 instance type"
   type        = string
 }
 
 variable "subnet_id" {
-  description = "Subnet đặt instance"
+  description = "Subnet to launch the instance in"
   type        = string
 }
 
 variable "key_name" {
-  description = "Tên key pair để SSH"
+  description = "Key pair name for SSH access"
   type        = string
 }
 
 variable "security_group_ids" {
-  description = "Danh sách security group gắn vào instance"
+  description = "Security groups to attach to the instance"
   type        = list(string)
 }
 
+variable "associate_public_ip_address" {
+  description = "Whether to assign a public IP"
+  type        = bool
+  default     = true
+}
+
 variable "root_volume_size" {
-  description = "Dung lượng đĩa gốc (GB)"
+  description = "Root volume size (GB)"
   type        = number
   default     = 20
 }
 
 variable "tags" {
-  description = "Tag bổ sung"
+  description = "Additional tags"
   type        = map(string)
   default     = {}
 }

@@ -1,21 +1,21 @@
 variable "name" {
-  description = "Tên security group"
+  description = "Security group name"
   type        = string
 }
 
 variable "description" {
-  description = "Mô tả security group"
+  description = "Security group description"
   type        = string
   default     = "Managed by Terraform"
 }
 
 variable "vpc_id" {
-  description = "VPC chứa security group"
+  description = "VPC the security group belongs to"
   type        = string
 }
 
 variable "ingress_rules" {
-  description = "Danh sách ingress rules; mỗi rule dùng cidr_blocks HOẶC source_security_group_id"
+  description = "List of ingress rules; each rule uses cidr_blocks OR source_security_group_id"
   type = list(object({
     description              = string
     from_port                = number
@@ -28,7 +28,7 @@ variable "ingress_rules" {
 }
 
 variable "tags" {
-  description = "Tag bổ sung"
+  description = "Additional tags"
   type        = map(string)
   default     = {}
 }
