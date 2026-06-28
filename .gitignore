@@ -15,7 +15,3 @@ override.tf.json
 terraform.rc
 
 # Lock file SHOULD be committed for reproducible provider versions
-
-# Python caches (demo-app)
-__pycache__/
-*.pyc

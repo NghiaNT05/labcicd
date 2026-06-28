@@ -2,9 +2,9 @@
 
 Flow: **provision infra → quick config → run the Jenkins pipeline → tear down.**
 
-The pipeline (see [`Jenkinsfile`](Jenkinsfile)) checks out this repo, runs the
-[`demo-app`](demo-app/) unit tests, deploys `app.py` to VM2 over SSH, restarts the
-systemd service, and smoke-tests `/health`.
+The demo app is a **separate repository** at `../demo-app` (it holds the
+`Jenkinsfile`). The pipeline checks out that repo, runs its unit tests, deploys
+`app.py` to VM2 over SSH, restarts the systemd service, and smoke-tests `/health`.
 
 ## 1. Provision the infrastructure
 
@@ -44,7 +44,7 @@ ssh ubuntu@"$VM1" 'bash -s' < scripts/setup-vm1.sh
    - Private key: paste the **EC2 key pair private key** (`~/.ssh/id_rsa`) — VM2
      already trusts it via the Terraform `key_pair` module.
      *(For production use a dedicated deploy key instead of the EC2 key.)*
-4. Make this repo reachable by Jenkins. Either:
+4. Make the **demo-app** repo (`../demo-app`) reachable by Jenkins. Either:
    - Push it to **Forgejo** on VM1 (`http://<VM1_PUBLIC_IP>:3000`) and use that URL, or
    - Point the job at any Git URL (e.g. GitHub) to keep the demo quick.
 5. Create a **Pipeline** job:
@@ -63,7 +63,7 @@ http://<VM2_PUBLIC_IP>:8000
 ```
 
 You should see "Hello from labcicd" with the build version. Push a change to
-`demo-app/app.py`, rebuild, and watch the version update.
+`app.py` in the demo-app repo, rebuild, and watch the version update.
 
 ## 5. Tear down
 

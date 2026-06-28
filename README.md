@@ -60,9 +60,10 @@ from VM1's security group).
 
 ## CI/CD demo
 
-A small demo app ([`demo-app/`](demo-app/)) and a [`Jenkinsfile`](Jenkinsfile)
-pipeline (test → deploy to VM2 over SSH → smoke test) are included. See
-[`DEMO.md`](DEMO.md) for the full provision → configure → run → destroy walkthrough.
+The demo application lives in its **own repository** (`../demo-app`) — that is what
+Jenkins checks out and deploys. This repo provides the provisioning scripts
+([`scripts/`](scripts/)) and the end-to-end walkthrough in [`DEMO.md`](DEMO.md)
+(provision → configure → run pipeline → destroy).
 
 ## Teardown
 
