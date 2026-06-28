@@ -13,4 +13,5 @@ override.tf.json
 *_override.tf.json
 .terraformrc
 terraform.rc
-.terraform.lock.hcl
+
+# Lock file SHOULD be committed for reproducible provider versions
