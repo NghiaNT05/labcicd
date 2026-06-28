@@ -58,6 +58,12 @@ terraform output      # public IPs and ready-to-use ssh commands
 Forgejo git push goes over HTTPS. Jenkins deploys to VM2 over SSH (port 22 is open
 from VM1's security group).
 
+## CI/CD demo
+
+A small demo app ([`demo-app/`](demo-app/)) and a [`Jenkinsfile`](Jenkinsfile)
+pipeline (test → deploy to VM2 over SSH → smoke test) are included. See
+[`DEMO.md`](DEMO.md) for the full provision → configure → run → destroy walkthrough.
+
 ## Teardown
 
 ```bash
