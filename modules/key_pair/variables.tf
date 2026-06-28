@@ -1,10 +1,10 @@
 variable "key_name" {
-  description = "Tên aws_key_pair"
+  description = "Name of the EC2 key pair"
   type        = string
 }
 
 variable "public_key_path" {
-  description = "Đường dẫn tới file public key"
+  description = "Path to the SSH public key file"
   type        = string
   default     = "~/.ssh/id_rsa.pub"
 }

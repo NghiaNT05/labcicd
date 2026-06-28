@@ -1,4 +1,4 @@
 output "security_group_id" {
-  description = "ID của security group"
+  description = "Security group ID"
   value       = aws_security_group.this.id
 }

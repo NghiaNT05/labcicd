@@ -1,10 +1,13 @@
-# Bắt buộc: CIDR được phép SSH và truy cập Jenkins/Forgejo UI.
-# Lấy IP hiện tại: curl -s ifconfig.me  → thêm "/32"
+# Required: CIDR allowed to reach SSH and the Jenkins/Forgejo UIs.
+# Find your current IP: curl -s ifconfig.me  -> append "/32"
 ssh_allowed_cidr = "203.0.113.10/32"
 
-# Tùy chọn (bỏ comment để ghi đè default)
+# Optional (uncomment to override defaults)
 # region            = "us-east-1"
 # project           = "labcicd"
+# vpc_cidr          = "10.0.0.0/16"
+# subnet_cidr       = "10.0.1.0/24"
+# availability_zone = "us-east-1a"
 # public_key_path   = "~/.ssh/id_rsa.pub"
 # vm1_instance_type = "t3.medium"
 # vm2_instance_type = "t3.small"

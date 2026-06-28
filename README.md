@@ -1,52 +1,64 @@
-# labcicd — IaC AWS cho CI/CD + Web App
+# labcicd — AWS IaC for a CI/CD + Web App lab
 
-Terraform dựng 2 EC2 (Ubuntu 24.04, cùng subnet default VPC, public IP) ở `us-east-1`:
+Terraform provisions a custom VPC and two EC2 instances (Ubuntu 24.04, same public
+subnet, public IPs) in `us-east-1`:
 
 - **VM1** — Jenkins + Forgejo (git) + nginx
-- **VM2** — web app phục vụ internet
+- **VM2** — web application serving the internet
 
-Chỉ tạo hạ tầng (mạng, security group, key pair, EC2). Cài đặt phần mềm làm riêng.
+This is **infrastructure only**. Application software (Jenkins, Forgejo, nginx, the
+web app) is installed afterwards by hand or another tool.
 
-## Yêu cầu
+## Modules
 
-- Terraform >= 1.5, AWS CLI đã cấu hình credentials (`aws configure`)
-- SSH public key tại `~/.ssh/id_rsa.pub` (hoặc trỏ `public_key_path`)
+Modules are organized by AWS infrastructure resource (one resource type per module):
 
-## Sử dụng
+```
+modules/
+├── vpc             aws_vpc
+├── igw             aws_internet_gateway
+├── subnet          aws_subnet (public)
+├── route_table     aws_route_table + route + associations
+├── security_group  aws_security_group (reusable, parameterized ingress)
+├── key_pair        aws_key_pair
+└── ec2             aws_instance (reusable)
+```
+
+The root module wires these together: it builds the VPC stack, a key pair, two
+security groups, and two EC2 instances (`vpc` → `igw` → `subnet` → `route_table`,
+then `ec2` ×2 in the same subnet).
+
+## Requirements
+
+- Terraform >= 1.5, AWS CLI configured with credentials (`aws configure`)
+- An SSH public key at `~/.ssh/id_rsa.pub` (or point `public_key_path` elsewhere)
+
+## Usage
 
 ```bash
 cp terraform.tfvars.example terraform.tfvars
-# sửa ssh_allowed_cidr = "<IP của bạn>/32"  (curl -s ifconfig.me)
+# set ssh_allowed_cidr = "<your IP>/32"   (curl -s ifconfig.me)
 
 terraform init
 terraform plan
 terraform apply
+terraform output      # public IPs and ready-to-use ssh commands
 ```
 
-Sau apply, lấy IP từ output: `terraform output`.
+## Open ports
 
-## Cổng mở
-
-| VM | Cổng | Nguồn |
-|----|------|-------|
+| VM  | Ports | Source |
+|-----|-------|--------|
 | VM1 | 22 | `ssh_allowed_cidr` |
 | VM1 | 80, 443 | 0.0.0.0/0 |
 | VM1 | 8080 (Jenkins), 3000 (Forgejo) | `ssh_allowed_cidr` |
-| VM2 | 22 | `ssh_allowed_cidr` + SG của VM1 (deploy) |
+| VM2 | 22 | `ssh_allowed_cidr` + VM1's security group (deploy) |
 | VM2 | 80, 443, `web_app_port` | 0.0.0.0/0 |
 
-Push code Forgejo qua HTTPS. Jenkins deploy sang VM2 qua SSH (port 22 từ SG VM1).
+Forgejo git push goes over HTTPS. Jenkins deploys to VM2 over SSH (port 22 is open
+from VM1's security group).
 
-## Cấu trúc
-
-```
-modules/network          default VPC + subnet
-modules/keypair          aws_key_pair
-modules/security_group   SG tái dùng
-modules/compute          EC2 instance
-```
-
-## Dọn dẹp
+## Teardown
 
 ```bash
 terraform destroy

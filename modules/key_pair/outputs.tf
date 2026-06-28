@@ -1,4 +1,4 @@
 output "key_name" {
-  description = "Tên key pair đã tạo"
+  description = "Name of the created key pair"
   value       = aws_key_pair.this.key_name
 }

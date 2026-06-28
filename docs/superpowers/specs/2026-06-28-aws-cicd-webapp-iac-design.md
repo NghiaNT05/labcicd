@@ -1,142 +1,108 @@
-# Thiết kế: IaC AWS cho hạ tầng CI/CD + Web App
+# Design: AWS IaC for a CI/CD + Web App lab
 
-Ngày: 2026-06-28
+Date: 2026-06-28 (revised: modules reorganized by AWS resource type)
 
-## 1. Mục tiêu
+## 1. Goal
 
-Dùng Terraform dựng hạ tầng trên AWS gồm **2 máy ảo (EC2) cùng một subnet, đều có public IP**:
+Use Terraform to provision AWS infrastructure: a custom VPC and **two EC2 instances
+in the same public subnet, both with public IPs**.
 
-- **VM1 — CI/Git server**: chạy Jenkins, Forgejo (git server) và nginx (reverse proxy).
-- **VM2 — Web app**: chạy ứng dụng web phục vụ internet.
+- **VM1 — CI/Git server**: will run Jenkins, Forgejo (git server) and nginx.
+- **VM2 — Web app**: will run a web application serving the internet.
 
-Jenkins ở VM1 build rồi **deploy sang VM2 qua SSH**.
+Jenkins on VM1 deploys to VM2 **over SSH**.
 
-## 2. Quyết định đã chốt
+Infrastructure only — application software is installed afterwards (not by Terraform).
 
-| Hạng mục | Lựa chọn |
+## 2. Decisions
+
+| Item | Choice |
 |---|---|
-| Phạm vi Terraform | Chỉ hạ tầng (bare): VPC lookup, subnet, security group, key pair, EC2. **Không** cài phần mềm. |
+| Terraform scope | Infrastructure only (VPC, IGW, subnet, route table, security group, key pair, EC2). No software install. |
 | Region | `us-east-1` |
-| Terraform state | Local |
-| Mạng | Dùng **default VPC** + 1 default subnet (cả 2 VM cùng subnet) |
-| SSH key | `aws_key_pair` tạo từ public key cục bộ (`~/.ssh/id_rsa.pub`) |
+| State | Local |
+| Network | **Custom VPC** (`10.0.0.0/16`) + 1 public subnet (`10.0.1.0/24`), both VMs share the subnet |
+| SSH key | `aws_key_pair` from a local public key (`~/.ssh/id_rsa.pub`) |
 | OS | Ubuntu 24.04 LTS (Canonical, owner `099720109477`), user `ubuntu` |
-| SSH (22) | Chỉ từ `ssh_allowed_cidr` (IP của người dùng) |
-| Public IP | Tự động gán (auto-assign), **không** dùng Elastic IP |
-| Push code Forgejo | Qua HTTPS (80/443 qua nginx). **Không** mở cổng git-SSH riêng. |
-| Cơ chế deploy | Jenkins (VM1) deploy sang VM2 qua **SSH** (không dùng Jenkins agent) |
+| SSH (22) | Only from `ssh_allowed_cidr` |
+| Public IP | Auto-assigned (subnet `map_public_ip_on_launch = true`), no Elastic IP |
+| Forgejo code push | Over HTTPS (80/443 via nginx). No dedicated git-SSH port. |
+| Deploy mechanism | Jenkins (VM1) → VM2 over SSH (no Jenkins agent) |
 
-## 3. Kiến trúc & cấu trúc thư mục
+## 3. Module organization
+
+**Modules are organized by AWS infrastructure resource type — one resource per
+module.** Application names (Jenkins, Forgejo, nginx, web app) do not appear as
+module names; they are installed later.
 
 ```
 labcicd/
-├── versions.tf            # required_version + required_providers (aws ~> 5.x)
-├── providers.tf           # provider "aws" { region = var.region }
-├── main.tf                # wire các module
-├── variables.tf           # biến root
-├── outputs.tf             # public IP, subnet, lệnh ssh gợi ý
-├── terraform.tfvars.example
-├── .gitignore             # bỏ qua .terraform/, *.tfstate, *.tfvars
-├── README.md
+├── versions.tf · providers.tf · main.tf · variables.tf · outputs.tf
+├── terraform.tfvars.example · .gitignore · README.md
 └── modules/
-    ├── network/           # data lookup default VPC + 1 subnet
-    ├── keypair/           # aws_key_pair từ public key cục bộ
-    ├── security_group/    # module SG tái dùng (list ingress rules)
-    └── compute/           # module EC2 tái dùng (gọi 2 lần)
+    ├── vpc/             # aws_vpc
+    ├── igw/             # aws_internet_gateway
+    ├── subnet/          # aws_subnet (public)
+    ├── route_table/     # aws_route_table + aws_route + aws_route_table_association
+    ├── security_group/  # aws_security_group (reusable, parameterized ingress)
+    ├── key_pair/        # aws_key_pair
+    └── ec2/             # aws_instance (reusable)
 ```
 
-## 4. Đặc tả module
+Reusable modules (`security_group`, `ec2`) are called twice from root — once per VM.
 
-### 4.1 `modules/network`
-- **Vai trò**: trả về VPC + subnet sẵn có để đặt 2 VM cùng chỗ.
-- **Triển khai**: `data "aws_vpc" "default" { default = true }`; lấy subnet bằng `data "aws_subnets"` lọc theo VPC mặc định, chọn phần tử đầu (hoặc theo `availability_zone` nếu được truyền).
-- **Inputs**: `availability_zone` (optional, mặc định để trống → chọn subnet đầu tiên).
-- **Outputs**: `vpc_id`, `subnet_id`.
+## 4. Module specs
 
-### 4.2 `modules/keypair`
-- **Vai trò**: tạo key pair để SSH vào EC2.
-- **Triển khai**: `aws_key_pair` với `public_key = file(var.public_key_path)`.
-- **Inputs**: `key_name`, `public_key_path` (mặc định `~/.ssh/id_rsa.pub`).
-- **Outputs**: `key_name`.
+- **vpc**: `aws_vpc` with DNS support/hostnames. In: `name`, `cidr_block`. Out: `vpc_id`, `cidr_block`.
+- **igw**: `aws_internet_gateway` attached to the VPC. In: `name`, `vpc_id`. Out: `igw_id`.
+- **subnet**: `aws_subnet`, `map_public_ip_on_launch = true`. In: `name`, `vpc_id`, `cidr_block`, `availability_zone`. Out: `subnet_id`.
+- **route_table**: `aws_route_table` + default route `0.0.0.0/0 → igw` + associations (`for_each` over `subnet_ids`). In: `name`, `vpc_id`, `igw_id`, `subnet_ids`. Out: `route_table_id`.
+- **security_group**: `aws_security_group` with `dynamic "ingress"`; each rule uses `cidr_blocks` **or** `source_security_group_id`; egress allows all. In: `name`, `description`, `vpc_id`, `ingress_rules`. Out: `security_group_id`.
+- **key_pair**: `aws_key_pair` from `file(pathexpand(public_key_path))`. In: `key_name`, `public_key_path`. Out: `key_name`.
+- **ec2**: `aws_instance`, `associate_public_ip_address = true`, gp3 root volume. In: `name`, `ami_id`, `instance_type`, `subnet_id`, `key_name`, `security_group_ids`, `root_volume_size`. Out: `instance_id`, `public_ip`, `private_ip`.
 
-### 4.3 `modules/security_group` (tái dùng)
-- **Vai trò**: tạo 1 security group với danh sách ingress tùy biến; egress mở tất cả.
-- **Inputs**:
-  - `name`, `description`, `vpc_id`
-  - `ingress_rules`: list(object) — mỗi rule gồm:
-    - `description` (string)
-    - `from_port`, `to_port` (number)
-    - `protocol` (string, mặc định `"tcp"`)
-    - `cidr_blocks` (list(string), optional)
-    - `source_security_group_id` (string, optional) — dùng cho SG-to-SG (deploy)
-  - `tags` (map)
-- **Quy ước**: mỗi rule dùng `cidr_blocks` **hoặc** `source_security_group_id` (không đồng thời). Triển khai bằng `aws_security_group` + `dynamic "ingress"`, hoặc tách `aws_vpc_security_group_ingress_rule`.
-- **Outputs**: `security_group_id`.
-
-### 4.4 `modules/compute` (tái dùng, gọi 2 lần)
-- **Vai trò**: tạo 1 EC2 instance có public IP.
-- **Inputs**: `name`, `ami_id`, `instance_type`, `subnet_id`, `key_name`, `security_group_ids` (list), `root_volume_size` (mặc định 20), `tags`.
-- **Triển khai**: `aws_instance` với `associate_public_ip_address = true`, `root_block_device { volume_size = ... }`.
-- **Outputs**: `instance_id`, `public_ip`, `private_ip`.
+AMI: `data "aws_ami"` for Ubuntu 24.04 (Canonical) at the root.
 
 ## 5. Security group rules
 
-**SG VM1 (cicd-git)**
+**SG VM1 (cicd)**
 
-| Port | Protocol | Nguồn | Ghi chú |
-|---|---|---|---|
-| 22 | tcp | `ssh_allowed_cidr` | SSH quản trị |
-| 80 | tcp | 0.0.0.0/0 | nginx HTTP |
-| 443 | tcp | 0.0.0.0/0 | nginx HTTPS (push Forgejo qua HTTPS) |
-| 8080 | tcp | `ssh_allowed_cidr` | Jenkins UI |
-| 3000 | tcp | `ssh_allowed_cidr` | Forgejo UI |
+| Port | Source |
+|---|---|
+| 22 | `ssh_allowed_cidr` |
+| 80, 443 | 0.0.0.0/0 |
+| 8080 (Jenkins), 3000 (Forgejo) | `ssh_allowed_cidr` |
 
-**SG VM2 (web app)**
+**SG VM2 (webapp)**
 
-| Port | Protocol | Nguồn | Ghi chú |
-|---|---|---|---|
-| 22 | tcp | `ssh_allowed_cidr` **và** SG VM1 | SSH quản trị + kênh deploy Jenkins |
-| 80 | tcp | 0.0.0.0/0 | web app HTTP |
-| 443 | tcp | 0.0.0.0/0 | web app HTTPS |
-| `web_app_port` | tcp | 0.0.0.0/0 | cổng app tùy chọn (mặc định 8000) |
+| Port | Source |
+|---|---|
+| 22 | `ssh_allowed_cidr` **and** SG VM1 (Jenkins deploy) |
+| 80, 443 | 0.0.0.0/0 |
+| `web_app_port` | 0.0.0.0/0 |
 
-Egress: cho phép tất cả (cả 2 SG).
+Egress: allow all. SG VM1 is created first; SG VM2 references it (one direction).
 
-Phụ thuộc: SG VM1 tạo trước, SG VM2 tham chiếu `source_security_group_id = SG VM1` (một chiều, không vòng).
+## 6. Root variables
 
-## 6. Biến root (`variables.tf`)
+`region` (us-east-1), `project` (labcicd), `vpc_cidr` (10.0.0.0/16), `subnet_cidr`
+(10.0.1.0/24), `availability_zone` (us-east-1a), `public_key_path`, `ssh_allowed_cidr`
+(required), `vm1_instance_type` (t3.medium), `vm2_instance_type` (t3.small),
+`web_app_port` (8000), `root_volume_size` (20).
 
-| Biến | Kiểu | Mặc định | Mô tả |
-|---|---|---|---|
-| `region` | string | `us-east-1` | AWS region |
-| `project` | string | `labcicd` | prefix tên & tag |
-| `public_key_path` | string | `~/.ssh/id_rsa.pub` | public key cho key pair |
-| `ssh_allowed_cidr` | string | (bắt buộc) | CIDR được phép SSH / truy cập UI |
-| `vm1_instance_type` | string | `t3.medium` | Jenkins+Forgejo+nginx cần RAM |
-| `vm2_instance_type` | string | `t3.small` | web app |
-| `web_app_port` | number | `8000` | cổng app công khai trên VM2 |
-| `root_volume_size` | number | `20` | dung lượng đĩa gốc (GB) |
-| `availability_zone` | string | `""` | chọn AZ/subnet cụ thể (optional) |
+## 7. Outputs
 
-## 7. Outputs root (`outputs.tf`)
+`vpc_id`, `subnet_id`, `vm1_public_ip`, `vm2_public_ip`, `vm1_private_ip`,
+`vm2_private_ip`, `ssh_vm1`, `ssh_vm2`.
 
-- `vm1_public_ip`, `vm2_public_ip`
-- `vm1_private_ip`, `vm2_private_ip`
-- `subnet_id`, `vpc_id`
-- `ssh_vm1`, `ssh_vm2` — chuỗi gợi ý `ssh ubuntu@<public_ip>`
+## 8. Out of scope (YAGNI)
 
-## 8. Ngoài phạm vi (YAGNI)
+Installing/configuring Jenkins/Forgejo/nginx/web app; Elastic IP; DNS/Route53; TLS
+certs; remote backend (S3/DynamoDB); Forgejo git-SSH port; Jenkins agent / JNLP port.
 
-- Cài đặt/cấu hình Jenkins, Forgejo, nginx, web app (sẽ làm thủ công hoặc bằng công cụ khác sau).
-- Elastic IP, DNS/Route53, TLS cert.
-- Remote backend (S3/DynamoDB).
-- Cổng git-SSH cho Forgejo, Jenkins agent / cổng JNLP.
-
-## 9. Cách dùng
+## 9. Usage
 
 ```bash
-cp terraform.tfvars.example terraform.tfvars   # điền ssh_allowed_cidr
-terraform init
-terraform plan
-terraform apply
+cp terraform.tfvars.example terraform.tfvars   # set ssh_allowed_cidr
+terraform init && terraform plan && terraform apply
 ```
